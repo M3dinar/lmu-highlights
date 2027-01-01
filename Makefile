@@ -1,7 +1,7 @@
 IMAGE_NAME := lmu-highlights-build
 DOCKER_RUN := docker run --rm -v $(CURDIR):/workspace -w /workspace $(IMAGE_NAME)
 
-.PHONY: image build test fmt format clippy clean shell
+.PHONY: image build test coverage fmt format clippy clean shell
 
 image:
 	docker build -t $(IMAGE_NAME) -f Dockerfile .
@@ -11,6 +11,9 @@ build: image
 
 test: image
 	$(DOCKER_RUN) cargo test
+
+coverage: image
+	$(DOCKER_RUN) cargo llvm-cov --html
 
 fmt: image
 	$(DOCKER_RUN) cargo fmt -- --check

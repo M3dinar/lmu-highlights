@@ -69,8 +69,12 @@ All build and development commands run through `make` in Docker. See
 ```bash
 make build
 make test
+make coverage
 make clippy
 ```
+
+To generate the HTML coverage report, run `make coverage` and open
+`target/llvm-cov/html/index.html`.
 
 ## License
 

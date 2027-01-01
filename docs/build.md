@@ -10,8 +10,8 @@ All build and development commands must run through `make`. Do not invoke
 
 ## Build image
 
-The `Dockerfile` defines the Rust 1.93 toolchain and installs the `rustfmt` and
-`clippy` components. The repository is mounted at `/workspace` when a container
+The `Dockerfile` defines the Rust 1.93 toolchain and installs `rustfmt`,
+`clippy`, and `cargo-llvm-cov`. The repository is mounted at `/workspace` when a container
 runs; source files are not copied into the image.
 
 Create the image with:
@@ -26,6 +26,7 @@ make image
 | --- | --- |
 | `make build` | Compile the project in Docker. |
 | `make test` | Run the Rust tests in Docker. |
+| `make coverage` | Generate the HTML code coverage report in `target/llvm-cov/html`. |
 | `make fmt` | Check Rust formatting without changing files. |
 | `make format` | Apply Rust formatting in Docker. |
 | `make clippy` | Run Clippy with warnings treated as errors. |
