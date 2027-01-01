@@ -1,0 +1,26 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Verify and package Windows application
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Run checks and prepare package
+        run: make build test clippy fmt package-windows
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: lmu-highlights-windows-x86_64
+          path: target/lmu-highlights-windows-x86_64.zip
+          if-no-files-found: error

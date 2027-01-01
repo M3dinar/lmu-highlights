@@ -9,8 +9,9 @@ Rules and conventions for contributing to and maintaining this repository.
 ## Project Scope
 
 - The project aims to generate highlight videos from Le Mans Ultimate (LMU) racing data.
-- The backend is planned to be implemented in **Rust**.
-- The repository is currently in the planning/documentation stage. Keep documentation aligned with the actual implementation status.
+- The backend has a minimal **Rust** prototype. The full highlight pipeline is not implemented yet.
+- All build and development tooling must run through `make`. Build commands run in Docker as documented in [Build Tooling](docs/build.md).
+- Keep documentation aligned with the actual implementation status.
 
 ## Documentation
 
