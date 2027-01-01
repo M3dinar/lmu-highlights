@@ -32,7 +32,7 @@ build-windows: image
 	$(DOCKER_RUN) env CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$(WINDOWS_LINKER) cargo build --release --target $(WINDOWS_TARGET)
 
 package-windows: build-windows
-	$(DOCKER_RUN) sh -c 'rm -rf $(WINDOWS_PACKAGE_DIR) && mkdir -p $(WINDOWS_PACKAGE_DIR) && cp target/$(WINDOWS_TARGET)/release/lmu-highlights.exe $(WINDOWS_PACKAGE_DIR)/ && cp README.md LICENSE $(WINDOWS_PACKAGE_DIR)/ && cd $(WINDOWS_PACKAGE_DIR) && zip -j ../$(notdir $(WINDOWS_PACKAGE)) lmu-highlights.exe README.md LICENSE'
+	$(DOCKER_RUN) sh -c 'rm -rf $(WINDOWS_PACKAGE_DIR) && rm -f $(WINDOWS_PACKAGE) && mkdir -p $(WINDOWS_PACKAGE_DIR) && cp target/$(WINDOWS_TARGET)/release/lmu-highlights.exe $(WINDOWS_PACKAGE_DIR)/ && cp README.md LICENSE $(WINDOWS_PACKAGE_DIR)/ && cd $(WINDOWS_PACKAGE_DIR) && zip -j ../$(notdir $(WINDOWS_PACKAGE)) lmu-highlights.exe README.md LICENSE'
 
 clean: image
 	$(DOCKER_RUN) cargo clean

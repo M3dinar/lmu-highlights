@@ -15,6 +15,13 @@ The Windows executable runs without a console. The tray icon provides a
 checkered-flag logo and a menu with **Open** to open the local web page,
 **GitHub** to open the repository, and **Quit** to stop the application.
 
+## Panic logs
+
+Rust panics are appended to `lmu-highlights-panic.log` next to the executable.
+Each entry contains the panic message, source location, and a captured
+backtrace. If the executable path is unavailable, the log is written to the
+current directory. The log file is ignored by Git.
+
 ## Planned workflow
 
 1. **Event Detection**: Parse LMU event logs (DNF, crashes, battles, starts,
