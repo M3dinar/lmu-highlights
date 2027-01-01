@@ -10,7 +10,7 @@ All build and development commands must run through `make`. Do not invoke
 
 ## Build image
 
-The `Dockerfile` defines the Rust 1.93 toolchain and installs `rustfmt`,
+The `Dockerfile` defines the Rust 1.101 toolchain and installs `rustfmt`,
 `clippy`, and `cargo-llvm-cov`. The repository is mounted at `/workspace` when a container
 runs; source files are not copied into the image.
 
