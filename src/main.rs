@@ -188,9 +188,6 @@ fn create_tray_icon() -> Result<TrayMenu, Box<dyn Error>> {
 #[allow(deprecated)]
 fn main() -> Result<(), Box<dyn Error>> {
     install_panic_hook();
-    if std::env::args().any(|arg| arg == "--test-panic") {
-        panic!("test panic");
-    }
     let address = start_server()?;
     println!("LMU Highlights is available at http://{address}");
     let url = format!("http://{address}");
