@@ -118,7 +118,7 @@ If no file is found, the default ports are used.
 
 ## LMU connection status
 
-The backend checks `GET /rest/navigation/state` on the LMU REST API every second.
+The backend checks `GET /navigation/state` on the LMU REST API every second.
 The web page displays the connection status and the returned `navigationState`:
 
 - **Red**: the LMU REST TCP connection is unavailable.

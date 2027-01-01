@@ -121,10 +121,7 @@ async fn check_connection(config: &LmuConfig, client: &Client) -> LmuStatus {
         return LmuStatus::red();
     }
 
-    let url = format!(
-        "http://{}:{}/rest/navigation/state",
-        config.host, config.port
-    );
+    let url = format!("http://{}:{}/navigation/state", config.host, config.port);
     let response = match client.get(url).send().await {
         Ok(response) => response,
         Err(error) if error.is_connect() => return LmuStatus::red(),
@@ -167,7 +164,7 @@ mod tests {
         body: &'static str,
     ) -> (LmuConfig, JoinHandle<()>) {
         let app = Router::new().route(
-            "/rest/navigation/state",
+            "/navigation/state",
             get(move || async move { (status, body) }),
         );
         let listener = TcpListener::bind("127.0.0.1:0")
