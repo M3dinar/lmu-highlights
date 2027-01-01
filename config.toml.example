@@ -1,0 +1,3 @@
+# Copy this file to config.toml to customize LMU Highlights.
+# The HTTP server listens on 127.0.0.1 only.
+port = 43970

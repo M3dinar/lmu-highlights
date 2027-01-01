@@ -8,6 +8,7 @@ rust-version = "1.92"
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["net", "rt-multi-thread"] }
+toml = "0.8"
 tray-icon = { version = "0.29", default-features = false, features = ["ksni"] }
 webbrowser = "1"
 winit = { version = "0.30", default-features = false, features = ["x11"] }

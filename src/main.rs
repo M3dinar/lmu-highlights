@@ -1,7 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use axum::{response::Html, routing::get, Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::backtrace::Backtrace;
 use std::error::Error;
@@ -91,6 +91,51 @@ fn install_panic_hook() {
     }));
 }
 
+const DEFAULT_PORT: u16 = 43970;
+
+fn default_port() -> u16 {
+    DEFAULT_PORT
+}
+
+#[derive(Debug, Deserialize)]
+struct Config {
+    #[serde(default = "default_port")]
+    port: u16,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { port: DEFAULT_PORT }
+    }
+}
+
+fn find_config_path() -> Option<PathBuf> {
+    let executable_config = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.join("config.toml")));
+    let local_config = PathBuf::from("config.toml");
+
+    [executable_config, Some(local_config)]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
+}
+
+fn load_config() -> Result<Config, Box<dyn Error>> {
+    let Some(path) = find_config_path() else {
+        return Ok(Config::default());
+    };
+
+    let content = std::fs::read_to_string(&path)?;
+    let config: Config = toml::from_str(&content).map_err(|error| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("failed to parse {}: {error}", path.display()),
+        )
+    })?;
+    Ok(config)
+}
+
 #[derive(Serialize)]
 struct StatusResponse {
     status: &'static str,
@@ -108,7 +153,7 @@ async fn index() -> Html<&'static str> {
     Html(include_str!("../static/index.html"))
 }
 
-fn start_server() -> Result<SocketAddr, Box<dyn Error>> {
+fn start_server(port: u16) -> Result<SocketAddr, Box<dyn Error>> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().expect("failed to create Tokio runtime");
@@ -116,7 +161,7 @@ fn start_server() -> Result<SocketAddr, Box<dyn Error>> {
             let app = Router::new()
                 .route("/", get(index))
                 .route("/api/v1/status", get(status));
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
                 .await
                 .expect("failed to bind HTTP server");
             let address = listener.local_addr().expect("failed to read HTTP address");
@@ -188,7 +233,8 @@ fn create_tray_icon() -> Result<TrayMenu, Box<dyn Error>> {
 #[allow(deprecated)]
 fn main() -> Result<(), Box<dyn Error>> {
     install_panic_hook();
-    let address = start_server()?;
+    let config = load_config()?;
+    let address = start_server(config.port)?;
     println!("LMU Highlights is available at http://{address}");
     let url = format!("http://{address}");
 
@@ -234,7 +280,7 @@ mod tests {
 
     #[test]
     fn status_endpoint_responds() {
-        let address = start_server().expect("failed to start HTTP server");
+        let address = start_server(0).expect("failed to start HTTP server");
         let mut stream = TcpStream::connect(address).expect("failed to connect to HTTP server");
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
@@ -274,5 +320,17 @@ mod tests {
         assert!(contents.contains("message: test panic"), "{contents}");
         assert!(contents.contains("location: src/main.rs:1:1"), "{contents}");
         assert!(contents.contains("backtrace:"), "{contents}");
+    }
+
+    #[test]
+    fn config_defaults_to_lmu_port() {
+        let config: Config = toml::from_str("").expect("failed to parse empty config");
+        assert_eq!(config.port, DEFAULT_PORT);
+    }
+
+    #[test]
+    fn config_reads_custom_port() {
+        let config: Config = toml::from_str("port = 43971").expect("failed to parse config");
+        assert_eq!(config.port, 43971);
     }
 }
