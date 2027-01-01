@@ -59,6 +59,7 @@ The current repository layout is:
 |-- AGENTS.md
 |-- Cargo.lock
 |-- Cargo.toml
+|-- config.toml
 |-- CONTRIBUTING.md
 |-- Dockerfile
 |-- LICENSE
@@ -72,6 +73,7 @@ The current repository layout is:
 - `static/`: static web page served by the backend.
 - `Makefile` and `Dockerfile`: Dockerized build tooling.
 - `Cargo.toml` and `Cargo.lock`: Rust package manifest and lockfile.
+- `config.toml`: default HTTP server configuration.
 - `AGENTS.md`: conventions for coding agents working in this repository.
 - `CONTRIBUTING.md`: contribution guidelines.
 - `LICENSE`: MIT license.
@@ -93,6 +95,20 @@ To generate the HTML coverage report, run `make coverage` and open
 
 To prepare the Windows x86_64 package, run `make package-windows`. The archive
 is created at `target/lmu-highlights-windows-x86_64.zip`.
+
+## Configuration
+
+The HTTP server listens on `127.0.0.1` and uses port `43970` by default. The
+optional `config.toml` file can override the port:
+
+```toml
+port = 43970
+```
+
+For development, place `config.toml` in the repository root. For the Windows
+package, place it next to `lmu-highlights.exe`; the packaged archive includes a
+default file. The application looks next to the executable first, then in the
+current directory. If no file is found, the default port is used.
 
 ## License
 
