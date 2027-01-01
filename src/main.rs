@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use axum::{response::Html, routing::get, Json, Router};
+mod lmu;
+
+use axum::{extract::State, response::Html, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::backtrace::Backtrace;
@@ -10,6 +12,7 @@ use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
+use tokio::sync::RwLock;
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
     Icon, TrayIcon, TrayIconBuilder,
@@ -101,11 +104,16 @@ fn default_port() -> u16 {
 struct Config {
     #[serde(default = "default_port")]
     port: u16,
+    #[serde(default)]
+    lmu: lmu::LmuConfig,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { port: DEFAULT_PORT }
+        Self {
+            port: DEFAULT_PORT,
+            lmu: lmu::LmuConfig::default(),
+        }
     }
 }
 
@@ -153,14 +161,26 @@ async fn index() -> Html<&'static str> {
     Html(include_str!("../static/index.html"))
 }
 
-fn start_server(port: u16) -> Result<SocketAddr, Box<dyn Error>> {
+async fn lmu_status_handler(State(status): State<lmu::SharedLmuStatus>) -> Json<lmu::LmuStatus> {
+    Json(status.read().await.clone())
+}
+
+fn start_server(
+    port: u16,
+    lmu_config: Option<lmu::LmuConfig>,
+) -> Result<SocketAddr, Box<dyn Error>> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().expect("failed to create Tokio runtime");
         runtime.block_on(async move {
+            let lmu_status = Arc::new(RwLock::new(lmu::LmuStatus::default()));
+            let _polling_task =
+                lmu_config.map(|config| lmu::spawn_polling(config, Arc::clone(&lmu_status)));
             let app = Router::new()
                 .route("/", get(index))
-                .route("/api/v1/status", get(status));
+                .route("/api/v1/status", get(status))
+                .route("/api/v1/lmu/status", get(lmu_status_handler))
+                .with_state(lmu_status);
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
                 .await
                 .expect("failed to bind HTTP server");
@@ -234,7 +254,7 @@ fn create_tray_icon() -> Result<TrayMenu, Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     install_panic_hook();
     let config = load_config()?;
-    let address = start_server(config.port)?;
+    let address = start_server(config.port, Some(config.lmu))?;
     println!("LMU Highlights is available at http://{address}");
     let url = format!("http://{address}");
 
@@ -275,28 +295,42 @@ fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
-    use std::net::TcpStream;
+    use std::net::{SocketAddr, TcpStream};
     use std::time::Duration;
 
-    #[test]
-    fn status_endpoint_responds() {
-        let address = start_server(0).expect("failed to start HTTP server");
+    fn http_get(address: SocketAddr, path: &str) -> String {
         let mut stream = TcpStream::connect(address).expect("failed to connect to HTTP server");
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .expect("failed to set read timeout");
+        let request =
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         stream
-            .write_all(
-                b"GET /api/v1/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-            )
+            .write_all(request.as_bytes())
             .expect("failed to write HTTP request");
 
         let mut response = String::new();
         stream
             .read_to_string(&mut response)
             .expect("failed to read HTTP response");
+        response
+    }
+
+    #[test]
+    fn status_endpoint_responds() {
+        let address = start_server(0, None).expect("failed to start HTTP server");
+        let response = http_get(address, "/api/v1/status");
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
         assert!(response.contains("\"status\":\"running\""), "{response}");
+    }
+
+    #[test]
+    fn lmu_status_endpoint_responds() {
+        let address = start_server(0, None).expect("failed to start HTTP server");
+        let response = http_get(address, "/api/v1/lmu/status");
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("\"status\":\"red\""), "{response}");
+        assert!(response.contains("\"navigationState\":null"), "{response}");
     }
 
     #[test]
@@ -323,14 +357,20 @@ mod tests {
     }
 
     #[test]
-    fn config_defaults_to_lmu_port() {
+    fn config_defaults() {
         let config: Config = toml::from_str("").expect("failed to parse empty config");
         assert_eq!(config.port, DEFAULT_PORT);
+        assert_eq!(config.lmu.host, "127.0.0.1");
+        assert_eq!(config.lmu.port, 6397);
     }
 
     #[test]
-    fn config_reads_custom_port() {
-        let config: Config = toml::from_str("port = 43971").expect("failed to parse config");
+    fn config_reads_custom_values() {
+        let config: Config =
+            toml::from_str("port = 43971\n[lmu]\nhost = \"192.168.1.150\"\nport = 6398")
+                .expect("failed to parse config");
         assert_eq!(config.port, 43971);
+        assert_eq!(config.lmu.host, "192.168.1.150");
+        assert_eq!(config.lmu.port, 6398);
     }
 }
