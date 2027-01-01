@@ -145,7 +145,8 @@ navigation state. If LMU is not on `NAV_MAIN_MENU`, a warning asks for
 confirmation to quit the current session. The confirmed request uses
 `POST /api/v1/replays/{id}/load?returnToMenu=true`; the backend calls
 `POST /navigation/action/NAV_TO_MAIN_MENU` with a JSON `{}` body and waits for
-`NAV_MAIN_MENU` before calling LMU's `GET /rest/watch/play/{id}`. If LMU is
+`NAV_MAIN_MENU` with `GSTATE_SETUP` before calling LMU's
+`GET /rest/watch/play/{id}`. If LMU is
 already on the main menu, no navigation action is sent. The backend returns
 `202 Accepted` with a `requested` status after requesting playback. The integer
 returned by LMU is not interpreted as a proven playback-success code. The button

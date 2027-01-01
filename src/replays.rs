@@ -400,17 +400,16 @@ async fn get_navigation(state: &ReplayState) -> Result<ReplayNavigationResponse,
 }
 
 fn is_main_menu(navigation: &ReplayNavigationResponse) -> bool {
-    let at_main_menu = navigation
-        .state
-        .as_ref()
-        .and_then(|state| state.navigation_state.as_deref())
-        == Some("NAV_MAIN_MENU");
+    let state = navigation.state.as_ref();
+    let at_main_menu =
+        state.and_then(|state| state.navigation_state.as_deref()) == Some("NAV_MAIN_MENU");
+    let setup = state.and_then(|state| state.game_state.as_deref()) == Some("GSTATE_SETUP");
     let still_loading = navigation
         .loading_status
         .as_ref()
         .and_then(|status| status.loading)
         == Some(true);
-    at_main_menu && !still_loading
+    at_main_menu && setup && !still_loading
 }
 
 async fn ensure_main_menu(state: &ReplayState) -> Result<(), ReplayError> {
@@ -639,7 +638,7 @@ mod tests {
                     let menu_returned = Arc::clone(&navigation_menu);
                     async move {
                         if menu_returned.load(Ordering::SeqCst) == 1 {
-                            r#"{"loadingStatus":{"loading":false},"state":{"navigationState":"NAV_MAIN_MENU"}}"#
+                            r#"{"loadingStatus":{"loading":false},"state":{"navigationState":"NAV_MAIN_MENU","gameState":"GSTATE_SETUP"}}"#
                         } else {
                             r#"{"loadingStatus":{"loading":false},"state":{"navigationState":"NAV_EVENT"}}"#
                         }
@@ -763,6 +762,21 @@ mod tests {
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(response.status, "requested");
         assert_eq!(response.replay_id, 1);
+    }
+
+    #[test]
+    fn main_menu_requires_setup_instead_of_post_transition() {
+        let post: ReplayNavigationResponse = serde_json::from_str(
+            r#"{"loadingStatus":{"loading":false},"state":{"navigationState":"NAV_MAIN_MENU","gameState":"GSTATE_POST"}}"#,
+        )
+        .expect("failed to parse POST navigation response");
+        let setup: ReplayNavigationResponse = serde_json::from_str(
+            r#"{"loadingStatus":{"loading":false},"state":{"navigationState":"NAV_MAIN_MENU","gameState":"GSTATE_SETUP"}}"#,
+        )
+        .expect("failed to parse SETUP navigation response");
+
+        assert!(!is_main_menu(&post));
+        assert!(is_main_menu(&setup));
     }
 
     #[tokio::test]
