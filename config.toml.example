@@ -1,3 +1,8 @@
 # Copy this file to config.toml to customize LMU Highlights.
-# The HTTP server listens on 127.0.0.1 only.
+# Local HTTP server.
 port = 43970
+
+# LMU REST API.
+[lmu]
+host = "127.0.0.1"
+port = 6397

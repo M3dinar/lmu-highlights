@@ -4,12 +4,58 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>LMU Highlights</title>
+    <style>
+      .status-line {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .status-indicator {
+        width: 0.75rem;
+        height: 0.75rem;
+        border-radius: 50%;
+        background: #757575;
+      }
+      .status-indicator.red { background: #d32f2f; }
+      .status-indicator.orange { background: #f57c00; }
+      .status-indicator.green { background: #2e7d32; }
+    </style>
   </head>
   <body>
     <main>
       <h1>LMU Race Highlight Automation</h1>
       <p>The local backend is running.</p>
       <p><a href="/api/v1/status">View backend status</a></p>
+      <div class="status-line" role="status" aria-live="polite">
+        <span id="lmu-indicator" class="status-indicator red"></span>
+        <span>LMU connection: <strong id="lmu-status">checking</strong></span>
+      </div>
+      <p>Navigation state: <strong id="navigation-state">—</strong></p>
     </main>
+    <script>
+      const indicator = document.getElementById("lmu-indicator");
+      const statusLabel = document.getElementById("lmu-status");
+      const navigationState = document.getElementById("navigation-state");
+
+      async function updateLmuStatus() {
+        try {
+          const response = await fetch("/api/v1/lmu/status", { cache: "no-store" });
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          const data = await response.json();
+          indicator.className = `status-indicator ${data.status}`;
+          statusLabel.textContent = data.status;
+          navigationState.textContent = data.navigationState ?? "—";
+        } catch (_error) {
+          indicator.className = "status-indicator red";
+          statusLabel.textContent = "red";
+          navigationState.textContent = "—";
+        }
+      }
+
+      updateLmuStatus();
+      setInterval(updateLmuStatus, 1000);
+    </script>
   </body>
 </html>

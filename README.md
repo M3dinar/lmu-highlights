@@ -98,19 +98,35 @@ is created at `target/lmu-highlights-windows-x86_64.zip`.
 
 ## Configuration
 
-The HTTP server listens on `127.0.0.1` and uses port `43970` by default. The
-optional `config.toml` file can override the port:
+The local HTTP server listens on `127.0.0.1` and uses port `43970` by default.
+The optional `config.toml` file can override the local server and LMU connection:
 
 ```toml
 port = 43970
+
+[lmu]
+host = "127.0.0.1"
+port = 6397
 ```
 
 For development, copy `config.toml.example` to `config.toml` in the repository
-root to customize the port. For the Windows package, copy the example next to
-`lmu-highlights.exe` if you want to override the default. The archive contains
+root to customize these values. For the Windows package, copy the example next to
+`lmu-highlights.exe` if you want to override the defaults. The archive contains
 only the example file and does not overwrite an existing `config.toml`. The
 application looks next to the executable first, then in the current directory.
-If no file is found, the default port is used.
+If no file is found, the default ports are used.
+
+## LMU connection status
+
+The backend checks `GET /navigation/state` on the LMU REST API every second.
+The web page displays the connection status and the returned `navigationState`:
+
+- **Red**: the LMU REST TCP connection is unavailable.
+- **Orange**: the TCP connection works, but the navigation request fails or returns
+  an unusable response.
+- **Green**: the navigation request returns `200 OK` with a valid `navigationState`.
+
+The current status is also available at `GET /api/v1/lmu/status`.
 
 ## License
 
