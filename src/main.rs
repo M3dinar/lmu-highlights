@@ -1,8 +1,14 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod lmu;
+mod replays;
 
-use axum::{extract::State, response::Html, routing::get, Json, Router};
+use axum::{
+    extract::State,
+    response::Html,
+    routing::{get, post},
+    Json, Router,
+};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::backtrace::Backtrace;
@@ -174,13 +180,19 @@ fn start_server(
         let runtime = tokio::runtime::Runtime::new().expect("failed to create Tokio runtime");
         runtime.block_on(async move {
             let lmu_status = Arc::new(RwLock::new(lmu::LmuStatus::default()));
+            let replay_state = replays::ReplayState::new(lmu_config.clone());
             let _polling_task =
                 lmu_config.map(|config| lmu::spawn_polling(config, Arc::clone(&lmu_status)));
+            let replay_routes = Router::new()
+                .route("/api/v1/replays", get(replays::list_replays))
+                .route("/api/v1/replays/{id}/load", post(replays::load_replay))
+                .with_state(replay_state);
             let app = Router::new()
                 .route("/", get(index))
                 .route("/api/v1/status", get(status))
                 .route("/api/v1/lmu/status", get(lmu_status_handler))
-                .with_state(lmu_status);
+                .with_state(lmu_status)
+                .merge(replay_routes);
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
                 .await
                 .expect("failed to bind HTTP server");

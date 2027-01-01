@@ -6,8 +6,9 @@ highlight videos from Le Mans Ultimate (LMU) racing data.
 ## Status
 
 The repository contains a minimal **Rust** prototype with a systray icon, a
-local HTTP server, a static page, and `GET /api/v1/status`. The LMU event
-detection, timeline, OBS, and FFmpeg pipeline is not implemented yet.
+local HTTP server, a static page, `GET /api/v1/status`, and a replay browser.
+The LMU event detection, timeline, OBS, and FFmpeg pipeline is not implemented
+yet.
 
 ## Systray
 
@@ -127,6 +128,24 @@ The web page displays the connection status and the returned `navigationState`:
 - **Green**: the navigation request returns `200 OK` with a valid `navigationState`.
 
 The current status is also available at `GET /api/v1/lmu/status`.
+
+## Replay browser
+
+The web page lists replays returned by LMU's `GET /rest/watch/replays` endpoint.
+It can filter by circuit, session, and event type, and sort by date with the
+newest first by default. Circuit names are mapped from replay `sceneDesc`
+values to `properTrackName` values from `GET /rest/sessions/getTracksAll`;
+the raw scene identifier is retained when a mapping is unavailable. Replays
+with missing metadata are still listed with empty metadata fields.
+
+The backend exposes `GET /api/v1/replays` with optional `circuit`, `session`,
+`eventType`, and `sort` (`date_desc` or `date_asc`) query parameters. Selecting
+a replay and choosing **Load selected replay in LMU** asks for confirmation
+because loading can end the current session. The backend then calls LMU's
+`GET /rest/watch/play/{id}` through `POST /api/v1/replays/{id}/load` and returns
+`202 Accepted` with a `requested` status. The integer returned by LMU is not
+interpreted as a proven playback-success code; check the game to confirm that
+playback started.
 
 ## License
 
