@@ -9,6 +9,12 @@ The repository contains a minimal **Rust** prototype with a systray icon, a
 local HTTP server, a static page, and `GET /api/v1/status`. The LMU event
 detection, timeline, OBS, and FFmpeg pipeline is not implemented yet.
 
+## Systray
+
+The Windows executable runs without a console. The tray icon provides a
+checkered-flag logo and a menu with **Open** to open the local web page,
+**GitHub** to open the repository, and **Quit** to stop the application.
+
 ## Planned workflow
 
 1. **Event Detection**: Parse LMU event logs (DNF, crashes, battles, starts,
