@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package_ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package_ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"

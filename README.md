@@ -28,6 +28,7 @@ The current repository layout is:
 |-- .github/
 |   |-- ISSUE_TEMPLATE.md
 |   |-- PULL_REQUEST_TEMPLATE.md
+|   |-- dependabot.yml
 |   |-- rulesets/
 |   |   `-- main.json
 |   `-- workflows/
@@ -51,7 +52,7 @@ The current repository layout is:
 `-- README.md
 ```
 
-- `.github/`: GitHub issue and pull request templates, branch protection ruleset configuration, and CI workflow.
+- `.github/`: GitHub issue and pull request templates, branch protection ruleset configuration, CI workflow, and Dependabot configuration.
 - `docs/`: build tooling and Git workflow documentation.
 - `src/`: Rust prototype entry point.
 - `static/`: static web page served by the backend.
