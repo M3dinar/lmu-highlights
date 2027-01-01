@@ -15,6 +15,8 @@ use crate::lmu::LmuConfig;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const MENU_TIMEOUT: Duration = Duration::from_secs(60);
+const MENU_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
 pub(crate) struct ReplayState {
@@ -170,6 +172,13 @@ pub(crate) struct LoadResponse {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct LoadQuery {
+    #[serde(default)]
+    return_to_menu: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ReplayStatusQuery {
     track: Option<String>,
     session: Option<String>,
@@ -247,11 +256,10 @@ pub(crate) async fn replay_status(
     State(state): State<ReplayState>,
     Query(query): Query<ReplayStatusQuery>,
 ) -> Result<Json<ReplayStatusResponse>, ReplayError> {
-    let navigation_url = state.url("/navigation/state")?;
     let active_url = state.url("/rest/replay/isActive")?;
     let session_url = state.url("/rest/watch/sessionInfo")?;
     let (navigation_result, active_result, session_result) = tokio::join!(
-        get_json::<ReplayNavigationResponse>(&state.client, navigation_url),
+        get_navigation(&state),
         get_json::<bool>(&state.client, active_url),
         get_json::<ReplaySessionInfo>(&state.client, session_url)
     );
@@ -271,8 +279,13 @@ pub(crate) async fn replay_status(
 
 pub(crate) async fn load_replay(
     State(state): State<ReplayState>,
+    Query(query): Query<LoadQuery>,
     Path(id): Path<u64>,
 ) -> Result<(StatusCode, Json<LoadResponse>), ReplayError> {
+    if query.return_to_menu {
+        ensure_main_menu(&state).await?;
+    }
+
     let url = state.url(&format!("/rest/watch/play/{id}"))?;
     let response = state
         .client
@@ -381,6 +394,80 @@ fn map_replays(raw_replays: Vec<RawReplay>, tracks: Vec<Track>) -> Vec<Replay> {
         .collect()
 }
 
+async fn get_navigation(state: &ReplayState) -> Result<ReplayNavigationResponse, ReplayError> {
+    let url = state.url("/navigation/state")?;
+    get_json(&state.client, url).await
+}
+
+fn is_main_menu(navigation: &ReplayNavigationResponse) -> bool {
+    let at_main_menu = navigation
+        .state
+        .as_ref()
+        .and_then(|state| state.navigation_state.as_deref())
+        == Some("NAV_MAIN_MENU");
+    let still_loading = navigation
+        .loading_status
+        .as_ref()
+        .and_then(|status| status.loading)
+        == Some(true);
+    at_main_menu && !still_loading
+}
+
+async fn ensure_main_menu(state: &ReplayState) -> Result<(), ReplayError> {
+    let navigation = get_navigation(state).await?;
+    let navigation_state = navigation
+        .state
+        .as_ref()
+        .and_then(|state| state.navigation_state.as_deref());
+    let Some(navigation_state) = navigation_state else {
+        return Err(ReplayError::new(
+            StatusCode::BAD_GATEWAY,
+            "LMU returned a navigation response without navigationState",
+        ));
+    };
+
+    if navigation_state == "NAV_MAIN_MENU" {
+        return wait_for_main_menu(state).await;
+    }
+
+    let url = state.url("/navigation/action/NAV_TO_MAIN_MENU")?;
+    let response = state
+        .client
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body("{}")
+        .send()
+        .await
+        .map_err(ReplayError::from_request)?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(ReplayError::new(
+            StatusCode::BAD_GATEWAY,
+            format!("LMU returned HTTP {status} while returning to the main menu"),
+        ));
+    }
+    response.bytes().await.map_err(ReplayError::from_request)?;
+    wait_for_main_menu(state).await
+}
+
+async fn wait_for_main_menu(state: &ReplayState) -> Result<(), ReplayError> {
+    let deadline = std::time::Instant::now() + MENU_TIMEOUT;
+    loop {
+        if let Ok(navigation) = get_navigation(state).await {
+            if is_main_menu(&navigation) {
+                return Ok(());
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(ReplayError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Timed out waiting for LMU to return to the main menu",
+            ));
+        }
+        tokio::time::sleep(MENU_POLL_INTERVAL).await;
+    }
+}
+
 fn build_status_response(
     navigation: ReplayNavigationResponse,
     active: Option<bool>,
@@ -452,7 +539,14 @@ async fn get_json<T: DeserializeOwned>(client: &Client, url: String) -> Result<T
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{routing::get, Router};
+    use axum::{
+        routing::{get, post},
+        Router,
+    };
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
     use tokio::{net::TcpListener, task::JoinHandle};
 
     const REPLAYS_BODY: &str = r#"[
@@ -530,6 +624,56 @@ mod tests {
             port: address.port(),
         };
         (ReplayState::new(Some(config)), handle)
+    }
+
+    async fn spawn_menu_lmu(initial_menu: bool) -> (ReplayState, JoinHandle<()>, Arc<AtomicUsize>) {
+        let menu_returned = Arc::new(AtomicUsize::new(usize::from(initial_menu)));
+        let action_calls = Arc::new(AtomicUsize::new(0));
+        let navigation_menu = Arc::clone(&menu_returned);
+        let action_menu = Arc::clone(&menu_returned);
+        let action_counter = Arc::clone(&action_calls);
+        let app = Router::new()
+            .route(
+                "/navigation/state",
+                get(move || {
+                    let menu_returned = Arc::clone(&navigation_menu);
+                    async move {
+                        if menu_returned.load(Ordering::SeqCst) == 1 {
+                            r#"{"loadingStatus":{"loading":false},"state":{"navigationState":"NAV_MAIN_MENU"}}"#
+                        } else {
+                            r#"{"loadingStatus":{"loading":false},"state":{"navigationState":"NAV_EVENT"}}"#
+                        }
+                    }
+                }),
+            )
+            .route(
+                "/navigation/action/NAV_TO_MAIN_MENU",
+                post(move |body: String| {
+                    let menu_returned = Arc::clone(&action_menu);
+                    let action_calls = Arc::clone(&action_counter);
+                    async move {
+                        assert_eq!(body, "{}");
+                        action_calls.fetch_add(1, Ordering::SeqCst);
+                        menu_returned.store(1, Ordering::SeqCst);
+                        ""
+                    }
+                }),
+            )
+            .route("/rest/watch/play/{id}", get(|| async { "7" }));
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("failed to bind test menu server");
+        let address = listener.local_addr().expect("failed to read test address");
+        let handle = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .await
+                .expect("test menu server failed");
+        });
+        let config = LmuConfig {
+            host: "127.0.0.1".to_string(),
+            port: address.port(),
+        };
+        (ReplayState::new(Some(config)), handle, action_calls)
     }
 
     #[tokio::test]
@@ -610,14 +754,52 @@ mod tests {
     #[tokio::test]
     async fn load_requests_playback_without_interpreting_result_code() {
         let (state, server) = spawn_lmu().await;
-        let (status, Json(response)) = load_replay(State(state), Path(1))
-            .await
-            .expect("failed to request replay playback");
+        let (status, Json(response)) =
+            load_replay(State(state), Query(LoadQuery::default()), Path(1))
+                .await
+                .expect("failed to request replay playback");
         server.abort();
 
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(response.status, "requested");
         assert_eq!(response.replay_id, 1);
+    }
+
+    #[tokio::test]
+    async fn load_can_return_to_main_menu_before_playback() {
+        let (state, server, action_calls) = spawn_menu_lmu(false).await;
+        let (status, Json(response)) = load_replay(
+            State(state),
+            Query(LoadQuery {
+                return_to_menu: true,
+            }),
+            Path(1),
+        )
+        .await
+        .expect("failed to load replay through the main menu");
+        server.abort();
+
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(response.replay_id, 1);
+        assert_eq!(action_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn main_menu_load_does_not_repeat_navigation_action() {
+        let (state, server, action_calls) = spawn_menu_lmu(true).await;
+        let (status, Json(_)) = load_replay(
+            State(state),
+            Query(LoadQuery {
+                return_to_menu: true,
+            }),
+            Path(1),
+        )
+        .await
+        .expect("failed to load replay from the main menu");
+        server.abort();
+
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(action_calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

@@ -177,10 +177,11 @@
       let replays = [];
       let selectedReplayId = null;
       let loadingReplay = null;
+      let checkingNavigation = false;
       let loadStartedAt = 0;
       let loadSawLoading = false;
       let loadSawTransition = false;
-      const LOAD_TIMEOUT_MS = 120000;
+      const LOAD_TIMEOUT_MS = 180000;
 
       async function updateLmuStatus() {
         try {
@@ -298,12 +299,15 @@
           ? "No replays match the selected filters."
           : "";
         const selectedReplay = replays.find((replay) => replay.id === selectedReplayId);
+        const busy = loadingReplay !== null || checkingNavigation;
         selectedReplayLabel.textContent = selectedReplay?.name ?? "None";
-        loadReplayButton.disabled = !selectedReplay || loadingReplay !== null;
+        loadReplayButton.disabled = !selectedReplay || busy;
         loadReplayButton.textContent = loadingReplay !== null
           ? "Loading replay…"
-          : "Load selected replay in LMU";
-        loadReplayButton.setAttribute("aria-busy", loadingReplay !== null ? "true" : "false");
+          : checkingNavigation
+            ? "Checking LMU…"
+            : "Load selected replay in LMU";
+        loadReplayButton.setAttribute("aria-busy", busy ? "true" : "false");
       }
 
       async function loadReplays() {
@@ -401,23 +405,58 @@
 
       async function loadSelectedReplay() {
         const replay = replays.find((item) => item.id === selectedReplayId);
-        if (!replay || loadingReplay !== null) {
+        if (!replay || loadingReplay !== null || checkingNavigation) {
           return;
         }
-        const confirmed = window.confirm(
-          `Load "${replay.name}" in LMU?\n\nThis may end the current session.`
-        );
+
+        checkingNavigation = true;
+        renderReplays();
+        let returnToMenu = false;
+        try {
+          const response = await fetch("/api/v1/replays/status", { cache: "no-store" });
+          const data = await response.json().catch(() => null);
+          if (!response.ok) {
+            throw new Error(data?.error ?? `HTTP ${response.status}`);
+          }
+          if (!data?.navigationState) {
+            throw new Error("LMU navigation state is unavailable");
+          }
+          if (data.navigationState === "NAV_MAIN_MENU" && data.loading === true) {
+            throw new Error("LMU is still loading the main menu");
+          }
+          returnToMenu = data.navigationState !== "NAV_MAIN_MENU";
+        } catch (error) {
+          checkingNavigation = false;
+          renderReplays();
+          setReplayMessage(`Unable to check LMU navigation state: ${error.message}`, true);
+          return;
+        }
+
+        const confirmed = returnToMenu
+          ? window.confirm(
+              `You are not on the main menu.\n\nReturn to the main menu and quit the current session before loading "${replay.name}"?`
+            )
+          : window.confirm(`Load "${replay.name}" in LMU?`);
+        checkingNavigation = false;
         if (!confirmed) {
+          renderReplays();
+          setReplayMessage("Load cancelled.");
           return;
         }
+
         loadingReplay = replay;
         loadStartedAt = Date.now();
         loadSawLoading = false;
         loadSawTransition = false;
         renderReplays();
-        setReplayMessage(`Requesting ${replay.name}…`);
+        setReplayMessage(
+          returnToMenu
+            ? `Returning to the main menu before loading "${replay.name}"…`
+            : `Requesting ${replay.name}…`
+        );
+        const query = returnToMenu ? "?returnToMenu=true" : "";
         try {
-          const response = await fetch(`/api/v1/replays/${replay.id}/load`, {
+          const response = await fetch(`/api/v1/replays/${replay.id}/load${query}`, {
             method: "POST",
           });
           const data = await response.json().catch(() => null);
