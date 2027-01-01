@@ -6,8 +6,9 @@ highlight videos from Le Mans Ultimate (LMU) racing data.
 ## Status
 
 The repository contains a minimal **Rust** prototype with a systray icon, a
-local HTTP server, a static page, and `GET /api/v1/status`. The LMU event
-detection, timeline, OBS, and FFmpeg pipeline is not implemented yet.
+local HTTP server, a static page, `GET /api/v1/status`, and a replay browser.
+The LMU event detection, timeline, OBS, and FFmpeg pipeline is not implemented
+yet.
 
 ## Systray
 
@@ -127,6 +128,36 @@ The web page displays the connection status and the returned `navigationState`:
 - **Green**: the navigation request returns `200 OK` with a valid `navigationState`.
 
 The current status is also available at `GET /api/v1/lmu/status`.
+
+## Replay browser
+
+The web page lists replays returned by LMU's `GET /rest/watch/replays` endpoint.
+It can filter by circuit, session, and event type, and sort by date with the
+newest first by default. Circuit names are mapped from replay `sceneDesc`
+values to `properTrackName` values from `GET /rest/sessions/getTracksAll`;
+the raw scene identifier is retained when a mapping is unavailable. Replays
+with missing metadata are still listed with empty metadata fields.
+
+The backend exposes `GET /api/v1/replays` with optional `circuit`, `session`,
+`eventType`, and `sort` (`date_desc` or `date_asc`) query parameters. Selecting
+a replay and choosing **Load selected replay in LMU** first checks the current
+navigation state. If LMU is not on `NAV_MAIN_MENU`, a warning asks for
+confirmation to quit the current session. The confirmed request uses
+`POST /api/v1/replays/{id}/load?returnToMenu=true`; the backend calls
+`POST /navigation/action/NAV_TO_MAIN_MENU` with a JSON `{}` body and waits for
+`NAV_MAIN_MENU` with `GSTATE_SETUP` before calling LMU's
+`GET /rest/watch/play/{id}`. If LMU is
+already on the main menu, no navigation action is sent. The backend returns
+`202 Accepted` with a `requested` status after requesting playback. The integer
+returned by LMU is not interpreted as a proven playback-success code. The button
+is disabled while the
+backend polls `GET /api/v1/replays/status` once per second. Optional `track` and
+`session` query parameters identify the requested replay. The status becomes
+`ready` only when LMU reports an active replay, `GSTATE_DYN`,
+`SETTING_REPLAY_PLAYBACK`, and non-empty session information matching that
+replay. Loading progress is exposed through `loadingStatus.loading` and
+`percentage`; transient LMU errors are retried, with a three-minute timeout in the
+web interface. Returning to the main menu has its own 60-second backend timeout.
 
 ## License
 

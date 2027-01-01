@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>LMU Highlights</title>
     <style>
+      body {
+        color: #202124;
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      main {
+        margin: 0 auto;
+        max-width: 1200px;
+      }
       .status-line {
         display: flex;
         align-items: center;
@@ -19,6 +28,70 @@
       .status-indicator.red { background: #d32f2f; }
       .status-indicator.orange { background: #f57c00; }
       .status-indicator.green { background: #2e7d32; }
+      section {
+        border-top: 1px solid #dadce0;
+        margin-top: 2rem;
+        padding-top: 1.5rem;
+      }
+      .section-heading, .load-panel {
+        align-items: center;
+        display: flex;
+        gap: 1rem;
+        justify-content: space-between;
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        margin: 1rem 0;
+      }
+      .filters label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+      select, button {
+        font: inherit;
+        padding: 0.4rem;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: not-allowed;
+      }
+      .table-container {
+        overflow-x: auto;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th, td {
+        border-bottom: 1px solid #dadce0;
+        padding: 0.55rem;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: #f1f3f4;
+      }
+      tr.selected {
+        background: #e8f0fe;
+      }
+      .message {
+        min-height: 1.5rem;
+      }
+      .message.error {
+        color: #b3261e;
+      }
+      .load-panel {
+        justify-content: flex-start;
+        margin-top: 1rem;
+      }
+      .muted {
+        color: #5f6368;
+      }
     </style>
   </head>
   <body>
@@ -31,11 +104,84 @@
         <span>LMU connection: <strong id="lmu-status">checking</strong></span>
       </div>
       <p>Navigation state: <strong id="navigation-state">—</strong></p>
+
+      <section aria-labelledby="replays-heading">
+        <div class="section-heading">
+          <h2 id="replays-heading">Replays</h2>
+          <button id="refresh-replays" type="button">Refresh</button>
+        </div>
+        <div class="filters">
+          <label>
+            Circuit
+            <select id="replay-circuit">
+              <option value="">All circuits</option>
+            </select>
+          </label>
+          <label>
+            Session
+            <select id="replay-session">
+              <option value="">All sessions</option>
+            </select>
+          </label>
+          <label>
+            Event type
+            <select id="replay-event-type">
+              <option value="">All event types</option>
+            </select>
+          </label>
+          <label>
+            Sort by date
+            <select id="replay-sort">
+              <option value="date_desc">Newest first</option>
+              <option value="date_asc">Oldest first</option>
+            </select>
+          </label>
+        </div>
+        <p id="replay-message" class="message" role="status" aria-live="polite"></p>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Select</th>
+                <th scope="col">Date</th>
+                <th scope="col">Circuit</th>
+                <th scope="col">Session</th>
+                <th scope="col">Event type</th>
+                <th scope="col">Replay</th>
+                <th scope="col">Size</th>
+              </tr>
+            </thead>
+            <tbody id="replay-list"></tbody>
+          </table>
+        </div>
+        <p id="replay-empty" class="muted">Loading replays…</p>
+        <div class="load-panel">
+          <p>Selected: <strong id="selected-replay">None</strong></p>
+          <button id="load-replay" type="button" disabled>Load selected replay in LMU</button>
+        </div>
+      </section>
     </main>
     <script>
       const indicator = document.getElementById("lmu-indicator");
       const statusLabel = document.getElementById("lmu-status");
       const navigationState = document.getElementById("navigation-state");
+      const circuitFilter = document.getElementById("replay-circuit");
+      const sessionFilter = document.getElementById("replay-session");
+      const eventTypeFilter = document.getElementById("replay-event-type");
+      const sortFilter = document.getElementById("replay-sort");
+      const replayList = document.getElementById("replay-list");
+      const replayEmpty = document.getElementById("replay-empty");
+      const replayMessage = document.getElementById("replay-message");
+      const selectedReplayLabel = document.getElementById("selected-replay");
+      const loadReplayButton = document.getElementById("load-replay");
+      let replays = [];
+      let selectedReplayId = null;
+      let loadingReplay = null;
+      let checkingNavigation = false;
+      let loadStartedAt = 0;
+      let loadSawLoading = false;
+      let loadSawTransition = false;
+      const LOAD_TIMEOUT_MS = 180000;
 
       async function updateLmuStatus() {
         try {
@@ -54,8 +200,285 @@
         }
       }
 
+      function setReplayMessage(message, isError = false) {
+        replayMessage.textContent = message;
+        replayMessage.className = isError ? "message error" : "message";
+      }
+
+      function displayValue(value) {
+        return value ?? "—";
+      }
+
+      function formatDate(timestamp) {
+        return new Date(timestamp * 1000).toLocaleString();
+      }
+
+      function formatSize(bytes) {
+        if (bytes < 1024) {
+          return `${bytes} B`;
+        }
+        if (bytes < 1024 * 1024) {
+          return `${(bytes / 1024).toFixed(1)} KiB`;
+        }
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+      }
+
+      function formatCircuit(replay) {
+        if (!replay.circuit) {
+          return "—";
+        }
+        if (replay.sceneDesc && replay.circuit !== replay.sceneDesc) {
+          return `${replay.circuit} (${replay.sceneDesc})`;
+        }
+        return replay.circuit;
+      }
+
+      function setFilterOptions(select, values, allLabel) {
+        const currentValue = select.value;
+        select.replaceChildren();
+        const allOption = document.createElement("option");
+        allOption.value = "";
+        allOption.textContent = allLabel;
+        select.append(allOption);
+        values.forEach((value) => {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = value;
+          select.append(option);
+        });
+        select.value = values.includes(currentValue) ? currentValue : "";
+      }
+
+      function renderFilters(filters) {
+        setFilterOptions(circuitFilter, filters.circuits, "All circuits");
+        setFilterOptions(sessionFilter, filters.sessions, "All sessions");
+        setFilterOptions(eventTypeFilter, filters.eventTypes, "All event types");
+      }
+
+      function appendCell(row, value) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+
+      function selectReplay(id) {
+        selectedReplayId = id;
+        renderReplays();
+      }
+
+      function renderReplays() {
+        if (!replays.some((replay) => replay.id === selectedReplayId)) {
+          selectedReplayId = null;
+        }
+        replayList.replaceChildren();
+        replays.forEach((replay) => {
+          const row = document.createElement("tr");
+          if (replay.id === selectedReplayId) {
+            row.className = "selected";
+          }
+          const selectCell = document.createElement("td");
+          const radio = document.createElement("input");
+          radio.type = "radio";
+          radio.name = "replay";
+          radio.value = String(replay.id);
+          radio.checked = replay.id === selectedReplayId;
+          radio.setAttribute("aria-label", `Select ${replay.name}`);
+          radio.addEventListener("change", () => selectReplay(replay.id));
+          selectCell.append(radio);
+          row.append(selectCell);
+          appendCell(row, formatDate(replay.timestamp));
+          appendCell(row, formatCircuit(replay));
+          appendCell(row, displayValue(replay.session));
+          appendCell(row, displayValue(replay.eventType));
+          appendCell(row, replay.name);
+          appendCell(row, formatSize(replay.size));
+          replayList.append(row);
+        });
+        replayEmpty.hidden = replays.length !== 0;
+        replayEmpty.textContent = replays.length === 0
+          ? "No replays match the selected filters."
+          : "";
+        const selectedReplay = replays.find((replay) => replay.id === selectedReplayId);
+        const busy = loadingReplay !== null || checkingNavigation;
+        selectedReplayLabel.textContent = selectedReplay?.name ?? "None";
+        loadReplayButton.disabled = !selectedReplay || busy;
+        loadReplayButton.textContent = loadingReplay !== null
+          ? "Loading replay…"
+          : checkingNavigation
+            ? "Checking LMU…"
+            : "Load selected replay in LMU";
+        loadReplayButton.setAttribute("aria-busy", busy ? "true" : "false");
+      }
+
+      async function loadReplays() {
+        const params = new URLSearchParams();
+        if (circuitFilter.value) {
+          params.set("circuit", circuitFilter.value);
+        }
+        if (sessionFilter.value) {
+          params.set("session", sessionFilter.value);
+        }
+        if (eventTypeFilter.value) {
+          params.set("eventType", eventTypeFilter.value);
+        }
+        params.set("sort", sortFilter.value);
+        setReplayMessage("Loading replays…");
+        try {
+          const response = await fetch(`/api/v1/replays?${params}`, { cache: "no-store" });
+          const data = await response.json().catch(() => null);
+          if (!response.ok) {
+            throw new Error(data?.error ?? `HTTP ${response.status}`);
+          }
+          replays = data.replays;
+          renderFilters(data.filters);
+          renderReplays();
+          setReplayMessage(`${replays.length} replay(s) shown.`);
+        } catch (error) {
+          replays = [];
+          renderReplays();
+          setReplayMessage(`Unable to load replays: ${error.message}`, true);
+        }
+      }
+
+      function stopLoadingReplay(message, isError = false) {
+        loadingReplay = null;
+        renderReplays();
+        setReplayMessage(message, isError);
+      }
+
+      async function pollReplayLoadStatus(replay) {
+        if (loadingReplay?.id !== replay.id) {
+          return;
+        }
+        if (Date.now() - loadStartedAt >= LOAD_TIMEOUT_MS) {
+          stopLoadingReplay(`Timed out waiting for "${replay.name}" to load.`, true);
+          return;
+        }
+
+        const params = new URLSearchParams();
+        if (replay.circuit && replay.circuit !== replay.sceneDesc) {
+          params.set("track", replay.circuit);
+        }
+        if (replay.session) {
+          params.set("session", replay.session);
+        }
+
+        try {
+          const response = await fetch(`/api/v1/replays/status?${params}`, {
+            cache: "no-store",
+          });
+          const data = await response.json().catch(() => null);
+          if (!response.ok) {
+            throw new Error(data?.error ?? `HTTP ${response.status}`);
+          }
+          if (data.loading || data.gameState === "GSTATE_INIT") {
+            loadSawLoading = true;
+          }
+          if (data.status !== "ready") {
+            loadSawTransition = true;
+          }
+          if (Date.now() - loadStartedAt >= LOAD_TIMEOUT_MS) {
+            stopLoadingReplay(`Timed out waiting for "${replay.name}" to load.`, true);
+            return;
+          }
+          const elapsed = Date.now() - loadStartedAt;
+          if (
+            data.status === "ready" &&
+            (loadSawLoading || loadSawTransition || elapsed > 5000)
+          ) {
+            stopLoadingReplay(`Replay "${replay.name}" is ready.`);
+            return;
+          }
+          const progress = typeof data.percentage === "number" && data.percentage >= 0
+            ? ` (${Math.round(data.percentage * 100)}%)`
+            : "";
+          setReplayMessage(`Loading "${replay.name}"${progress}…`);
+        } catch (_error) {
+          if (Date.now() - loadStartedAt >= LOAD_TIMEOUT_MS) {
+            stopLoadingReplay(`Timed out waiting for "${replay.name}" to load.`, true);
+            return;
+          }
+          setReplayMessage("LMU is still unreachable; retrying…");
+        }
+        setTimeout(() => pollReplayLoadStatus(replay), 1000);
+      }
+
+      async function loadSelectedReplay() {
+        const replay = replays.find((item) => item.id === selectedReplayId);
+        if (!replay || loadingReplay !== null || checkingNavigation) {
+          return;
+        }
+
+        checkingNavigation = true;
+        renderReplays();
+        let returnToMenu = false;
+        try {
+          const response = await fetch("/api/v1/replays/status", { cache: "no-store" });
+          const data = await response.json().catch(() => null);
+          if (!response.ok) {
+            throw new Error(data?.error ?? `HTTP ${response.status}`);
+          }
+          if (!data?.navigationState) {
+            throw new Error("LMU navigation state is unavailable");
+          }
+          if (data.navigationState === "NAV_MAIN_MENU" && data.loading === true) {
+            throw new Error("LMU is still loading the main menu");
+          }
+          returnToMenu = data.navigationState !== "NAV_MAIN_MENU";
+        } catch (error) {
+          checkingNavigation = false;
+          renderReplays();
+          setReplayMessage(`Unable to check LMU navigation state: ${error.message}`, true);
+          return;
+        }
+
+        const confirmed = returnToMenu
+          ? window.confirm(
+              `You are not on the main menu.\n\nReturn to the main menu and quit the current session before loading "${replay.name}"?`
+            )
+          : window.confirm(`Load "${replay.name}" in LMU?`);
+        checkingNavigation = false;
+        if (!confirmed) {
+          renderReplays();
+          setReplayMessage("Load cancelled.");
+          return;
+        }
+
+        loadingReplay = replay;
+        loadStartedAt = Date.now();
+        loadSawLoading = false;
+        loadSawTransition = false;
+        renderReplays();
+        setReplayMessage(
+          returnToMenu
+            ? `Returning to the main menu before loading "${replay.name}"…`
+            : `Requesting ${replay.name}…`
+        );
+        const query = returnToMenu ? "?returnToMenu=true" : "";
+        try {
+          const response = await fetch(`/api/v1/replays/${replay.id}/load${query}`, {
+            method: "POST",
+          });
+          const data = await response.json().catch(() => null);
+          if (!response.ok) {
+            throw new Error(data?.error ?? `HTTP ${response.status}`);
+          }
+          setReplayMessage(`Loading "${replay.name}"…`);
+          pollReplayLoadStatus(replay);
+        } catch (error) {
+          stopLoadingReplay(`Unable to load replay: ${error.message}`, true);
+        }
+      }
+
+      document.getElementById("refresh-replays").addEventListener("click", loadReplays);
+      loadReplayButton.addEventListener("click", loadSelectedReplay);
+      [circuitFilter, sessionFilter, eventTypeFilter, sortFilter].forEach((filter) => {
+        filter.addEventListener("change", loadReplays);
+      });
+
       updateLmuStatus();
       setInterval(updateLmuStatus, 1000);
+      loadReplays();
     </script>
   </body>
 </html>
