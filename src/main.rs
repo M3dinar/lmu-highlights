@@ -2,8 +2,13 @@
 
 use axum::{response::Html, routing::get, Json, Router};
 use serde::Serialize;
+use std::any::Any;
+use std::backtrace::Backtrace;
 use std::error::Error;
+use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
@@ -25,6 +30,65 @@ struct TrayMenu {
     open_id: MenuId,
     github_id: MenuId,
     quit_id: MenuId,
+}
+
+const PANIC_LOG_FILE: &str = "lmu-highlights-panic.log";
+
+fn panic_log_path() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.join(PANIC_LOG_FILE)))
+        .unwrap_or_else(|| PathBuf::from(PANIC_LOG_FILE))
+}
+
+fn panic_message(payload: &(dyn Any + Send)) -> &str {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        message
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.as_str()
+    } else {
+        "non-string panic payload"
+    }
+}
+
+fn write_panic_log(
+    path: &Path,
+    message: &str,
+    location: &str,
+    backtrace: &Backtrace,
+) -> std::io::Result<()> {
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "\n--- panic ---")?;
+    writeln!(file, "message: {message}")?;
+    writeln!(file, "location: {location}")?;
+    writeln!(file, "backtrace:\n{backtrace}")?;
+    Ok(())
+}
+
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic_info| {
+        default_hook(panic_info);
+
+        let location = panic_info
+            .location()
+            .map(|location| {
+                format!(
+                    "{}:{}:{}",
+                    location.file(),
+                    location.line(),
+                    location.column()
+                )
+            })
+            .unwrap_or_else(|| "unknown".to_string());
+        let backtrace = Backtrace::force_capture();
+        let _ = write_panic_log(
+            &panic_log_path(),
+            panic_message(panic_info.payload()),
+            &location,
+            &backtrace,
+        );
+    }));
 }
 
 #[derive(Serialize)]
@@ -123,6 +187,7 @@ fn create_tray_icon() -> Result<TrayMenu, Box<dyn Error>> {
 
 #[allow(deprecated)]
 fn main() -> Result<(), Box<dyn Error>> {
+    install_panic_hook();
     let address = start_server()?;
     println!("LMU Highlights is available at http://{address}");
     let url = format!("http://{address}");
@@ -191,5 +256,23 @@ mod tests {
     #[test]
     fn tray_icon_generation_succeeds() {
         create_icon().expect("failed to create tray icon");
+    }
+
+    #[test]
+    fn panic_log_contains_message_location_and_backtrace() {
+        let path = std::env::temp_dir().join(format!(
+            "lmu-highlights-panic-test-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let backtrace = Backtrace::force_capture();
+        write_panic_log(&path, "test panic", "src/main.rs:1:1", &backtrace)
+            .expect("failed to write panic log");
+
+        let contents = std::fs::read_to_string(&path).expect("failed to read panic log");
+        let _ = std::fs::remove_file(&path);
+        assert!(contents.contains("message: test panic"), "{contents}");
+        assert!(contents.contains("location: src/main.rs:1:1"), "{contents}");
+        assert!(contents.contains("backtrace:"), "{contents}");
     }
 }
