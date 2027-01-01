@@ -32,7 +32,8 @@ The current repository layout is:
 |   |-- rulesets/
 |   |   `-- main.json
 |   `-- workflows/
-|       `-- ci.yml
+|       |-- ci.yml
+|       `-- release.yml
 |-- docs/
 |   |-- build.md
 |   `-- git-workflow.md
@@ -52,7 +53,7 @@ The current repository layout is:
 `-- README.md
 ```
 
-- `.github/`: GitHub issue and pull request templates, branch protection ruleset configuration, CI workflow, and Dependabot configuration.
+- `.github/`: GitHub issue and pull request templates, branch protection ruleset configuration, CI and release workflows, and Dependabot configuration.
 - `docs/`: build tooling and Git workflow documentation.
 - `src/`: Rust prototype entry point.
 - `static/`: static web page served by the backend.
@@ -76,6 +77,9 @@ make clippy
 
 To generate the HTML coverage report, run `make coverage` and open
 `target/llvm-cov/html/index.html`.
+
+To prepare the Windows x86_64 package, run `make package-windows`. The archive
+is created at `target/lmu-highlights-windows-x86_64.zip`.
 
 ## License
 

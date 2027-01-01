@@ -43,6 +43,10 @@ git tag -a v0.1.0 -m "Release v0.1.0"
 git push origin v0.1.0
 ```
 
+Tags matching `v*` trigger the release workflow. It runs the build, test,
+Clippy, and formatting checks, then prepares and uploads the Windows x86_64
+ZIP package.
+
 ## 4. Release Branch Lifecycle (`release/vX.Y.Z`)
 
 Use a temporary release branch when a release candidate requires final QA validation or stabilization.

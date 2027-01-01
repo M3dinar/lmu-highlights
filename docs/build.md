@@ -11,8 +11,9 @@ All build and development commands must run through `make`. Do not invoke
 ## Build image
 
 The `Dockerfile` defines the Rust 1.101 toolchain and installs `rustfmt`,
-`clippy`, and `cargo-llvm-cov`. The repository is mounted at `/workspace` when a container
-runs; source files are not copied into the image.
+`clippy`, `cargo-llvm-cov`, the Windows GNU target, MinGW, and `zip`. The
+repository is mounted at `/workspace` when a container runs; source files are
+not copied into the image.
 
 Create the image with:
 
@@ -30,6 +31,8 @@ make image
 | `make fmt` | Check Rust formatting without changing files. |
 | `make format` | Apply Rust formatting in Docker. |
 | `make clippy` | Run Clippy with warnings treated as errors. |
+| `make build-windows` | Cross-compile the release executable for Windows x86_64. |
+| `make package-windows` | Build and package the Windows x86_64 ZIP archive. |
 | `make clean` | Remove Cargo build artifacts in the mounted workspace. |
 | `make shell` | Open a shell in the build environment. |
 
@@ -40,6 +43,11 @@ make image
 - Generated Cargo artifacts are stored in `target/` and must not be committed.
 - The systray application targets Windows. Docker validation covers compilation
   and tests on Linux; systray behavior must also be tested on Windows.
+
+## Windows packages
+
+Run `make package-windows` to create `target/lmu-highlights-windows-x86_64.zip`.
+The archive contains `lmu-highlights.exe`, `README.md`, and `LICENSE`.
 
 ## GitHub Actions
 
