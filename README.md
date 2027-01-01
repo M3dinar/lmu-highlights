@@ -12,8 +12,8 @@ detection, timeline, OBS, and FFmpeg pipeline is not implemented yet.
 ## Systray
 
 The Windows executable runs without a console. The tray icon provides a
-checkered-flag logo and a menu with **Open** to open the local web page and
-**Quit** to stop the application.
+checkered-flag logo and a menu with **Open** to open the local web page,
+**GitHub** to open the repository, and **Quit** to stop the application.
 
 ## Planned workflow
 

@@ -14,6 +14,8 @@ use winit::{
     event_loop::{ControlFlow, EventLoop},
 };
 
+const GITHUB_URL: &str = "https://github.com/M3dinar/lmu-highlights";
+
 enum UserEvent {
     Menu(MenuEvent),
 }
@@ -21,6 +23,7 @@ enum UserEvent {
 struct TrayMenu {
     _tray_icon: TrayIcon,
     open_id: MenuId,
+    github_id: MenuId,
     quit_id: MenuId,
 }
 
@@ -94,12 +97,15 @@ fn create_icon() -> Result<Icon, Box<dyn Error>> {
 fn create_tray_icon() -> Result<TrayMenu, Box<dyn Error>> {
     let menu = Menu::new();
     let open_item = MenuItem::new("Open", true, None);
+    let github_item = MenuItem::new("GitHub", true, None);
     let quit_item = MenuItem::new("Quit", true, None);
     menu.append(&open_item)?;
+    menu.append(&github_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&quit_item)?;
 
     let open_id = open_item.id().clone();
+    let github_id = github_item.id().clone();
     let quit_id = quit_item.id().clone();
     let tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -110,6 +116,7 @@ fn create_tray_icon() -> Result<TrayMenu, Box<dyn Error>> {
     Ok(TrayMenu {
         _tray_icon: tray_icon,
         open_id,
+        github_id,
         quit_id,
     })
 }
@@ -141,6 +148,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 } else if event.id == menu.open_id {
                     if let Err(error) = webbrowser::open(&url) {
                         eprintln!("failed to open web page: {error}");
+                    }
+                } else if event.id == menu.github_id {
+                    if let Err(error) = webbrowser::open(GITHUB_URL) {
+                        eprintln!("failed to open GitHub: {error}");
                     }
                 }
             }
