@@ -176,7 +176,11 @@
       const loadReplayButton = document.getElementById("load-replay");
       let replays = [];
       let selectedReplayId = null;
-      let loadingReplay = false;
+      let loadingReplay = null;
+      let loadStartedAt = 0;
+      let loadSawLoading = false;
+      let loadSawTransition = false;
+      const LOAD_TIMEOUT_MS = 120000;
 
       async function updateLmuStatus() {
         try {
@@ -295,7 +299,11 @@
           : "";
         const selectedReplay = replays.find((replay) => replay.id === selectedReplayId);
         selectedReplayLabel.textContent = selectedReplay?.name ?? "None";
-        loadReplayButton.disabled = !selectedReplay || loadingReplay;
+        loadReplayButton.disabled = !selectedReplay || loadingReplay !== null;
+        loadReplayButton.textContent = loadingReplay !== null
+          ? "Loading replay…"
+          : "Load selected replay in LMU";
+        loadReplayButton.setAttribute("aria-busy", loadingReplay !== null ? "true" : "false");
       }
 
       async function loadReplays() {
@@ -328,9 +336,72 @@
         }
       }
 
+      function stopLoadingReplay(message, isError = false) {
+        loadingReplay = null;
+        renderReplays();
+        setReplayMessage(message, isError);
+      }
+
+      async function pollReplayLoadStatus(replay) {
+        if (loadingReplay?.id !== replay.id) {
+          return;
+        }
+        if (Date.now() - loadStartedAt >= LOAD_TIMEOUT_MS) {
+          stopLoadingReplay(`Timed out waiting for "${replay.name}" to load.`, true);
+          return;
+        }
+
+        const params = new URLSearchParams();
+        if (replay.circuit && replay.circuit !== replay.sceneDesc) {
+          params.set("track", replay.circuit);
+        }
+        if (replay.session) {
+          params.set("session", replay.session);
+        }
+
+        try {
+          const response = await fetch(`/api/v1/replays/status?${params}`, {
+            cache: "no-store",
+          });
+          const data = await response.json().catch(() => null);
+          if (!response.ok) {
+            throw new Error(data?.error ?? `HTTP ${response.status}`);
+          }
+          if (data.loading || data.gameState === "GSTATE_INIT") {
+            loadSawLoading = true;
+          }
+          if (data.status !== "ready") {
+            loadSawTransition = true;
+          }
+          if (Date.now() - loadStartedAt >= LOAD_TIMEOUT_MS) {
+            stopLoadingReplay(`Timed out waiting for "${replay.name}" to load.`, true);
+            return;
+          }
+          const elapsed = Date.now() - loadStartedAt;
+          if (
+            data.status === "ready" &&
+            (loadSawLoading || loadSawTransition || elapsed > 5000)
+          ) {
+            stopLoadingReplay(`Replay "${replay.name}" is ready.`);
+            return;
+          }
+          const progress = typeof data.percentage === "number" && data.percentage >= 0
+            ? ` (${Math.round(data.percentage * 100)}%)`
+            : "";
+          setReplayMessage(`Loading "${replay.name}"${progress}…`);
+        } catch (_error) {
+          if (Date.now() - loadStartedAt >= LOAD_TIMEOUT_MS) {
+            stopLoadingReplay(`Timed out waiting for "${replay.name}" to load.`, true);
+            return;
+          }
+          setReplayMessage("LMU is still unreachable; retrying…");
+        }
+        setTimeout(() => pollReplayLoadStatus(replay), 1000);
+      }
+
       async function loadSelectedReplay() {
         const replay = replays.find((item) => item.id === selectedReplayId);
-        if (!replay || loadingReplay) {
+        if (!replay || loadingReplay !== null) {
           return;
         }
         const confirmed = window.confirm(
@@ -339,7 +410,10 @@
         if (!confirmed) {
           return;
         }
-        loadingReplay = true;
+        loadingReplay = replay;
+        loadStartedAt = Date.now();
+        loadSawLoading = false;
+        loadSawTransition = false;
         renderReplays();
         setReplayMessage(`Requesting ${replay.name}…`);
         try {
@@ -350,14 +424,10 @@
           if (!response.ok) {
             throw new Error(data?.error ?? `HTTP ${response.status}`);
           }
-          setReplayMessage(
-            `Load requested for "${replay.name}". Check LMU to confirm playback.`
-          );
+          setReplayMessage(`Loading "${replay.name}"…`);
+          pollReplayLoadStatus(replay);
         } catch (error) {
-          setReplayMessage(`Unable to load replay: ${error.message}`, true);
-        } finally {
-          loadingReplay = false;
-          renderReplays();
+          stopLoadingReplay(`Unable to load replay: ${error.message}`, true);
         }
       }
 

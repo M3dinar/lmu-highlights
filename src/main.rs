@@ -185,6 +185,7 @@ fn start_server(
                 lmu_config.map(|config| lmu::spawn_polling(config, Arc::clone(&lmu_status)));
             let replay_routes = Router::new()
                 .route("/api/v1/replays", get(replays::list_replays))
+                .route("/api/v1/replays/status", get(replays::replay_status))
                 .route("/api/v1/replays/{id}/load", post(replays::load_replay))
                 .with_state(replay_state);
             let app = Router::new()

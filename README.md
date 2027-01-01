@@ -144,8 +144,14 @@ a replay and choosing **Load selected replay in LMU** asks for confirmation
 because loading can end the current session. The backend then calls LMU's
 `GET /rest/watch/play/{id}` through `POST /api/v1/replays/{id}/load` and returns
 `202 Accepted` with a `requested` status. The integer returned by LMU is not
-interpreted as a proven playback-success code; check the game to confirm that
-playback started.
+interpreted as a proven playback-success code. The button is disabled while the
+backend polls `GET /api/v1/replays/status` once per second. Optional `track` and
+`session` query parameters identify the requested replay. The status becomes
+`ready` only when LMU reports an active replay, `GSTATE_DYN`,
+`SETTING_REPLAY_PLAYBACK`, and non-empty session information matching that
+replay. Loading progress is exposed through `loadingStatus.loading` and
+`percentage`; transient LMU errors are retried, with a two-minute timeout in the
+web interface.
 
 ## License
 

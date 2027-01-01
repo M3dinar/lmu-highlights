@@ -170,6 +170,56 @@ pub(crate) struct LoadResponse {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct ReplayStatusQuery {
+    track: Option<String>,
+    session: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplayNavigationResponse {
+    loading_status: Option<ReplayLoadingStatus>,
+    state: Option<ReplayNavigationState>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplayLoadingStatus {
+    loading: Option<bool>,
+    percentage: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplayNavigationState {
+    navigation_state: Option<String>,
+    game_state: Option<String>,
+    setting_mode: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplaySessionInfo {
+    track_name: Option<String>,
+    session: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReplayStatusResponse {
+    status: &'static str,
+    loading: Option<bool>,
+    percentage: Option<f64>,
+    navigation_state: Option<String>,
+    game_state: Option<String>,
+    setting_mode: Option<String>,
+    replay_active: Option<bool>,
+    track_name: Option<String>,
+    session: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ReplayQuery {
     circuit: Option<String>,
     session: Option<String>,
@@ -191,6 +241,32 @@ pub(crate) async fn list_replays(
     Query(query): Query<ReplayQuery>,
 ) -> Result<Json<ReplayListResponse>, ReplayError> {
     Ok(Json(build_list(&state, &query).await?))
+}
+
+pub(crate) async fn replay_status(
+    State(state): State<ReplayState>,
+    Query(query): Query<ReplayStatusQuery>,
+) -> Result<Json<ReplayStatusResponse>, ReplayError> {
+    let navigation_url = state.url("/navigation/state")?;
+    let active_url = state.url("/rest/replay/isActive")?;
+    let session_url = state.url("/rest/watch/sessionInfo")?;
+    let (navigation_result, active_result, session_result) = tokio::join!(
+        get_json::<ReplayNavigationResponse>(&state.client, navigation_url),
+        get_json::<bool>(&state.client, active_url),
+        get_json::<ReplaySessionInfo>(&state.client, session_url)
+    );
+
+    // During replay loading, isActive can return 400 and sessionInfo can be
+    // empty or unavailable. Navigation remains the source of loading progress.
+    let navigation = navigation_result?;
+    let active = active_result.ok();
+    let session = session_result.ok();
+    Ok(Json(build_status_response(
+        navigation,
+        active,
+        session.as_ref(),
+        &query,
+    )))
 }
 
 pub(crate) async fn load_replay(
@@ -305,6 +381,52 @@ fn map_replays(raw_replays: Vec<RawReplay>, tracks: Vec<Track>) -> Vec<Replay> {
         .collect()
 }
 
+fn build_status_response(
+    navigation: ReplayNavigationResponse,
+    active: Option<bool>,
+    session: Option<&ReplaySessionInfo>,
+    query: &ReplayStatusQuery,
+) -> ReplayStatusResponse {
+    let loading_status = navigation.loading_status.as_ref();
+    let state = navigation.state.as_ref();
+    let track_name = session.and_then(|info| info.track_name.as_deref());
+    let session_name = session.and_then(|info| info.session.as_deref());
+    let ready = active == Some(true)
+        && state.and_then(|state| state.game_state.as_deref()) == Some("GSTATE_DYN")
+        && state.and_then(|state| state.setting_mode.as_deref()) == Some("SETTING_REPLAY_PLAYBACK")
+        && session.is_some_and(|info| info.track_name.is_some() || info.session.is_some())
+        && matches_track(query.track.as_deref(), track_name)
+        && matches_session(query.session.as_deref(), session_name);
+
+    ReplayStatusResponse {
+        status: if ready { "ready" } else { "loading" },
+        loading: loading_status.and_then(|status| status.loading),
+        percentage: loading_status.and_then(|status| status.percentage),
+        navigation_state: state.and_then(|state| state.navigation_state.clone()),
+        game_state: state.and_then(|state| state.game_state.clone()),
+        setting_mode: state.and_then(|state| state.setting_mode.clone()),
+        replay_active: active,
+        track_name: session.and_then(|info| info.track_name.clone()),
+        session: session.and_then(|info| info.session.clone()),
+    }
+}
+
+fn matches_track(expected: Option<&str>, actual: Option<&str>) -> bool {
+    match expected {
+        Some(expected) => actual == Some(expected),
+        None => true,
+    }
+}
+
+fn matches_session(expected: Option<&str>, actual: Option<&str>) -> bool {
+    match expected {
+        Some(expected) => {
+            actual.is_some_and(|actual| actual == expected || actual.starts_with(expected))
+        }
+        None => true,
+    }
+}
+
 async fn get_json<T: DeserializeOwned>(client: &Client, url: String) -> Result<T, ReplayError> {
     let response = client
         .get(url)
@@ -379,6 +501,19 @@ mod tests {
                 get(|Path(id): Path<u64>| async move {
                     assert_eq!(id, 1);
                     "7"
+                }),
+            )
+            .route(
+                "/navigation/state",
+                get(|| async {
+                    r#"{"loadingStatus":{"loading":false,"percentage":-1.0},"state":{"navigationState":"NAV_EVENT","gameState":"GSTATE_DYN","settingMode":"SETTING_REPLAY_PLAYBACK"}}"#
+                }),
+            )
+            .route("/rest/replay/isActive", get(|| async { "true" }))
+            .route(
+                "/rest/watch/sessionInfo",
+                get(|| async {
+                    r#"{"trackName":"Circuit A","session":"RACE1","inRealtime":false}"#
                 }),
             );
         let listener = TcpListener::bind("127.0.0.1:0")
@@ -483,6 +618,53 @@ mod tests {
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(response.status, "requested");
         assert_eq!(response.replay_id, 1);
+    }
+
+    #[tokio::test]
+    async fn status_reports_ready_for_matching_replay() {
+        let (state, server) = spawn_lmu().await;
+        let query = ReplayStatusQuery {
+            track: Some("Circuit A".to_string()),
+            session: Some("RACE".to_string()),
+        };
+        let Json(response) = replay_status(State(state), Query(query))
+            .await
+            .expect("failed to read replay status");
+        server.abort();
+
+        assert_eq!(response.status, "ready");
+        assert_eq!(response.replay_active, Some(true));
+        assert_eq!(response.track_name.as_deref(), Some("Circuit A"));
+        assert_eq!(response.session.as_deref(), Some("RACE1"));
+    }
+
+    #[tokio::test]
+    async fn status_does_not_confirm_a_different_track() {
+        let (state, server) = spawn_lmu().await;
+        let query = ReplayStatusQuery {
+            track: Some("Circuit B".to_string()),
+            session: None,
+        };
+        let Json(response) = replay_status(State(state), Query(query))
+            .await
+            .expect("failed to read replay status");
+        server.abort();
+
+        assert_eq!(response.status, "loading");
+    }
+
+    #[test]
+    fn status_exposes_loading_progress_without_optional_endpoints() {
+        let navigation: ReplayNavigationResponse = serde_json::from_str(
+            r#"{"loadingStatus":{"loading":true,"percentage":0.5},"state":{"gameState":"GSTATE_INIT","settingMode":"SETTING_REPLAY_PLAYBACK"}}"#,
+        )
+        .expect("failed to parse navigation response");
+        let response = build_status_response(navigation, None, None, &ReplayStatusQuery::default());
+
+        assert_eq!(response.status, "loading");
+        assert_eq!(response.loading, Some(true));
+        assert_eq!(response.percentage, Some(0.5));
+        assert_eq!(response.replay_active, None);
     }
 
     #[tokio::test]
