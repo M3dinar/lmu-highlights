@@ -11,6 +11,9 @@ Thumbs.db
 /dist
 /build
 
+# Rust
+/target/
+
 # Environment variables
 .env
 

@@ -1,0 +1,41 @@
+# Build Tooling
+
+All build and development commands must run through `make`. Do not invoke
+`cargo`, `rustfmt`, or `clippy` directly on the host.
+
+## Prerequisites
+
+- Docker with permission to build images and run containers.
+- Make.
+
+## Build image
+
+The `Dockerfile` defines the Rust 1.93 toolchain and installs the `rustfmt` and
+`clippy` components. The repository is mounted at `/workspace` when a container
+runs; source files are not copied into the image.
+
+Create the image with:
+
+```bash
+make image
+```
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `make build` | Compile the project in Docker. |
+| `make test` | Run the Rust tests in Docker. |
+| `make fmt` | Check Rust formatting without changing files. |
+| `make format` | Apply Rust formatting in Docker. |
+| `make clippy` | Run Clippy with warnings treated as errors. |
+| `make clean` | Remove Cargo build artifacts in the mounted workspace. |
+| `make shell` | Open a shell in the build environment. |
+
+## Rules
+
+- Use `make format` to apply formatting and `make fmt` to verify it.
+- Run `make test` and `make clippy` before submitting changes.
+- Generated Cargo artifacts are stored in `target/` and must not be committed.
+- The systray application targets Windows. Docker validation covers compilation
+  and tests on Linux; systray behavior must also be tested on Windows.

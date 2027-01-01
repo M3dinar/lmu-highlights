@@ -5,9 +5,9 @@ highlight videos from Le Mans Ultimate (LMU) racing data.
 
 ## Status
 
-The project is currently in the planning stage. The backend will be implemented
-in **Rust**. Implementation details, dependencies, commands, and configuration
-formats will be documented as they are defined.
+The repository contains a minimal **Rust** prototype with a systray icon, a
+local HTTP server, a static page, and `GET /api/v1/status`. The LMU event
+detection, timeline, OBS, and FFmpeg pipeline is not implemented yet.
 
 ## Planned workflow
 
@@ -31,22 +31,44 @@ The current repository layout is:
 |   `-- rulesets/
 |       `-- main.json
 |-- docs/
+|   |-- build.md
 |   `-- git-workflow.md
+|-- src/
+|   `-- main.rs
+|-- static/
+|   `-- index.html
+|-- .dockerignore
 |-- .gitignore
 |-- AGENTS.md
+|-- Cargo.lock
+|-- Cargo.toml
 |-- CONTRIBUTING.md
+|-- Dockerfile
 |-- LICENSE
+|-- Makefile
 `-- README.md
 ```
 
 - `.github/`: GitHub issue and pull request templates, plus the branch protection ruleset configuration.
-- `docs/`: project documentation, including the Git workflow.
+- `docs/`: build tooling and Git workflow documentation.
+- `src/`: Rust prototype entry point.
+- `static/`: static web page served by the backend.
+- `Makefile` and `Dockerfile`: Dockerized build tooling.
+- `Cargo.toml` and `Cargo.lock`: Rust package manifest and lockfile.
 - `AGENTS.md`: conventions for coding agents working in this repository.
 - `CONTRIBUTING.md`: contribution guidelines.
-- `.gitignore`: files and directories excluded from Git.
 - `LICENSE`: MIT license.
 
-The Rust source layout will be added here when the implementation starts.
+## Development
+
+All build and development commands run through `make` in Docker. See
+[Build Tooling](docs/build.md) for the available commands and rules.
+
+```bash
+make build
+make test
+make clippy
+```
 
 ## License
 
