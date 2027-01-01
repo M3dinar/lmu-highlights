@@ -49,7 +49,8 @@ make image
 
 Run `make package-windows` to create `target/lmu-highlights-windows-x86_64.zip`.
 The archive contains `lmu-highlights.exe`, `README.md`, `LICENSE`, and
-`config.toml`.
+`config.toml.example`. It does not contain `config.toml`, so unpacking it does
+not overwrite an existing configuration.
 
 ## GitHub Actions
 

@@ -59,7 +59,7 @@ The current repository layout is:
 |-- AGENTS.md
 |-- Cargo.lock
 |-- Cargo.toml
-|-- config.toml
+|-- config.toml.example
 |-- CONTRIBUTING.md
 |-- Dockerfile
 |-- LICENSE
@@ -73,7 +73,7 @@ The current repository layout is:
 - `static/`: static web page served by the backend.
 - `Makefile` and `Dockerfile`: Dockerized build tooling.
 - `Cargo.toml` and `Cargo.lock`: Rust package manifest and lockfile.
-- `config.toml`: default HTTP server configuration.
+- `config.toml.example`: example HTTP server configuration.
 - `AGENTS.md`: conventions for coding agents working in this repository.
 - `CONTRIBUTING.md`: contribution guidelines.
 - `LICENSE`: MIT license.
@@ -105,10 +105,12 @@ optional `config.toml` file can override the port:
 port = 43970
 ```
 
-For development, place `config.toml` in the repository root. For the Windows
-package, place it next to `lmu-highlights.exe`; the packaged archive includes a
-default file. The application looks next to the executable first, then in the
-current directory. If no file is found, the default port is used.
+For development, copy `config.toml.example` to `config.toml` in the repository
+root to customize the port. For the Windows package, copy the example next to
+`lmu-highlights.exe` if you want to override the default. The archive contains
+only the example file and does not overwrite an existing `config.toml`. The
+application looks next to the executable first, then in the current directory.
+If no file is found, the default port is used.
 
 ## License
 
