@@ -10,8 +10,9 @@ All build and development commands must run through `make`. Do not invoke
 
 ## Build image
 
-The `Dockerfile` defines the Rust 1.101 toolchain and installs `rustfmt`,
-`clippy`, `cargo-llvm-cov`, the Windows GNU target, MinGW, and `zip`. The
+The `Dockerfile` defines the Rust 1.101 toolchain on Debian Trixie with
+binutils 2.44 and installs `rustfmt`, `clippy`, `cargo-llvm-cov`, the Windows
+GNU target, MinGW, and `zip`. The
 repository is mounted at `/workspace` when a container runs; source files are
 not copied into the image.
 

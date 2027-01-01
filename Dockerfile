@@ -1,4 +1,4 @@
-FROM rust:1.101-bookworm
+FROM rust:1.101-trixie
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 zip \
