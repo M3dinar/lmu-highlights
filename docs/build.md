@@ -39,3 +39,15 @@ make image
 - Generated Cargo artifacts are stored in `target/` and must not be committed.
 - The systray application targets Windows. Docker validation covers compilation
   and tests on Linux; systray behavior must also be tested on Windows.
+
+## GitHub Actions
+
+The CI workflow runs on pull requests. It executes the following command on
+`ubuntu-26.04`:
+
+```bash
+make build test clippy fmt
+```
+
+This uses the same Dockerfile and Make targets as local development. The workflow
+checks compilation, tests, Clippy with warnings treated as errors, and formatting.

@@ -28,8 +28,10 @@ The current repository layout is:
 |-- .github/
 |   |-- ISSUE_TEMPLATE.md
 |   |-- PULL_REQUEST_TEMPLATE.md
-|   `-- rulesets/
-|       `-- main.json
+|   |-- rulesets/
+|   |   `-- main.json
+|   `-- workflows/
+|       `-- ci.yml
 |-- docs/
 |   |-- build.md
 |   `-- git-workflow.md
@@ -49,7 +51,7 @@ The current repository layout is:
 `-- README.md
 ```
 
-- `.github/`: GitHub issue and pull request templates, plus the branch protection ruleset configuration.
+- `.github/`: GitHub issue and pull request templates, branch protection ruleset configuration, and CI workflow.
 - `docs/`: build tooling and Git workflow documentation.
 - `src/`: Rust prototype entry point.
 - `static/`: static web page served by the backend.
